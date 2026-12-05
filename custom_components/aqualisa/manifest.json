@@ -2,7 +2,8 @@
   "domain": "aqualisa",
   "name": "Aqualisa Smart Shower",
   "codeowners": [
-    "@gouldjames"
+    "@gouldjames",
+    "@hmchan"
   ],
   "config_flow": true,
   "dependencies": [],
