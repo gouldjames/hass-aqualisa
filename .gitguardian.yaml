@@ -1,6 +1,9 @@
-# Firebase API keys are public client identifiers, not secrets.
-# They are embedded in every copy of the Aqualisa Android APK.
+# The Firebase API key in custom_components/aqualisa/const.py is a public client
+# identifier, not a secret: it ships in every copy of the Aqualisa Android app.
 # See: https://firebase.google.com/docs/projects/api-keys
+# Only that key is ignored, so anything else added to const.py is still scanned.
+version: 2
 secret:
-  ignored-paths:
-    - "custom_components/aqualisa/const.py"
+  ignored-matches:
+    - name: Aqualisa Android app Firebase API key (public client identifier)
+      match: AIzaSyBx4yHZotCGRs-lDHa8d1RB3fGM4ProsRE

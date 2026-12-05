@@ -20,8 +20,8 @@ Any Aqualisa smart shower that works with the official Aqualisa app, including:
 
 | Platform | Entity | Description |
 |----------|--------|-------------|
-| **Switch** | Shower | Simple on/off control |
-| **Water Heater** | Shower | Full control with target temperature and operation mode |
+| **Switch** | Shower | Simple on/off control, using the same settings as the water heater |
+| **Water Heater** | Shower | Full control with target temperature (15–55 °C) and operation mode |
 | **Sensor** | Live Temperature | Current water temperature (°C) |
 | **Sensor** | Target Temperature | Requested temperature (°C) |
 | **Sensor** | Flow Rate | Current flow rate (Min/Med/Max) |
@@ -31,7 +31,9 @@ Any Aqualisa smart shower that works with the official Aqualisa app, including:
 | **Binary Sensor** | Running | Whether the shower is currently running |
 | **Select** | Flow Rate | Choose flow rate: Min, Med, or Max |
 | **Select** | Outlet | Choose outlet (if multiple outlets are configured) |
-| **Number** | Max Duration | Maximum shower duration (60–3600 seconds) |
+| **Number** | Max Duration | Maximum shower duration (60–3600 seconds), kept across restarts |
+
+The switch and the water heater start the shower with the flow, outlet, temperature and duration that the selects, the water heater and the number show. Those follow the shower: after someone showers at Min on the handset from the panel, they show Min and Handset, and the next start from Home Assistant uses them. Changing one while the shower runs changes the running shower straight away.
 
 ### Real-Time Updates
 
@@ -133,13 +135,17 @@ logger:
     firebase_messaging: debug
 ```
 
-`FCM update for shower` means a push arrived and was applied. `Skipping undecryptable push message` means a message could not be decrypted; it is acked and dropped rather than being allowed to take the connection down with it.
+`FCM update for shower` (at debug level) means a push arrived and was applied. `Skipping undecryptable push message` means a message could not be decrypted; it is acked and dropped rather than being allowed to take the connection down with it.
 
-### Network errors at startup
-Transient network errors during startup are handled automatically with up to 10 retries with exponential backoff.
+### Network errors
+Every request times out after 15 seconds. Reads are retried twice; commands that start, stop or change the shower are never retried, so a command can't reach the shower minutes after you sent it. A failed command shows as an error in Home Assistant instead.
+
+If Aqualisa can't be reached when Home Assistant starts, setup is retried automatically with a growing delay. While Aqualisa is unreachable, the entities show as unavailable.
 
 ### Token expiry
-If your session expires, the integration will attempt to re-authenticate using stored credentials. If this fails, you may need to reconfigure the integration.
+When the session expires, the integration refreshes it, and signs in again with the stored password if that fails. If Aqualisa rejects the password, the integration stops trying (so it can't lock your account) and Home Assistant asks you to re-authenticate.
+
+Accounts with MFA can't sign in without a code, so their password isn't stored; Home Assistant asks you to re-authenticate when the session can no longer be refreshed.
 
 ## License
 
