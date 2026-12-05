@@ -3,16 +3,31 @@
 import asyncio
 import logging
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 import aiohttp
 
 from .const import BASE_URL_EU, BASE_URL_UK, REGION_EU
 
-MAX_RETRIES = 10
-RETRY_BACKOFF_BASE = 1  # seconds
+# Reads are retried a couple of times after a network error. Requests that
+# change something (start, stop, edit, sign-in) are never retried: a start
+# that arrives minutes late is worse than one that fails, because nobody may
+# be there to see the water running.
+READ_RETRIES = 2
+RETRY_DELAY = 2  # seconds before the first retry, doubled after each one
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=15)
+
+# Error codes that mean the stored credentials are wrong, as opposed to the
+# request failing for some other reason.
+AUTH_ERROR_CODES = frozenset({"username_or_password_incorrect", "account_locked"})
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _error_codes(errors: list) -> list[str]:
+    """The messageCode of each error in an API reply."""
+    return [error.get("messageCode", "") for error in errors if isinstance(error, dict)]
 
 
 class AqualisaApiError(Exception):
@@ -21,6 +36,23 @@ class AqualisaApiError(Exception):
     def __init__(self, message: str, errors: list | None = None):
         super().__init__(message)
         self.errors = errors or []
+
+    @property
+    def codes(self) -> list[str]:
+        """The messageCode of each error the API returned."""
+        return _error_codes(self.errors)
+
+
+class AqualisaConnectionError(AqualisaApiError):
+    """The Aqualisa cloud could not be reached, or its reply was unreadable."""
+
+
+class AqualisaAuthError(AqualisaApiError):
+    """The credentials were rejected, or signing in again needs an MFA code."""
+
+
+class AqualisaUnauthorizedError(AqualisaApiError):
+    """The API rejected the access token (HTTP 401)."""
 
 
 class AqualisaApi:
@@ -35,14 +67,19 @@ class AqualisaApi:
         self._refresh_token_expires_at: float = 0
         self._username: str | None = None
         self._password: str | None = None
-        self._token_update_callback = None
+        self._token_update_callback: Callable[[dict], None] | None = None
+        # Set once the stored credentials have been rejected. From then on
+        # every call fails straight away instead of trying the same password
+        # again, which would risk locking the account. Cleared by a new client,
+        # which is what a reload after re-authentication creates.
+        self._auth_failed = False
 
     def set_relogin_credentials(self, username: str, password: str) -> None:
         """Store credentials for automatic re-login on token expiry."""
         self._username = username
         self._password = password
 
-    def set_token_update_callback(self, callback) -> None:
+    def set_token_update_callback(self, callback: Callable[[dict], None]) -> None:
         """Register a callback invoked with token_data whenever tokens change."""
         self._token_update_callback = callback
 
@@ -72,8 +109,8 @@ class AqualisaApi:
     def restore_tokens(self, data: dict) -> None:
         self._access_token = data.get("access_token")
         self._refresh_token = data.get("refresh_token")
-        self._access_token_expires_at = data.get("access_token_expires_at", 0)
-        self._refresh_token_expires_at = data.get("refresh_token_expires_at", 0)
+        self._access_token_expires_at = data.get("access_token_expires_at") or 0
+        self._refresh_token_expires_at = data.get("refresh_token_expires_at") or 0
 
     def clear_tokens(self) -> None:
         """Clear all stored tokens."""
@@ -83,46 +120,68 @@ class AqualisaApi:
         self._refresh_token_expires_at = 0
 
     async def _request(
-        self, method: str, path: str, role: str = "appuserrole",
-        body: dict | None = None, auth: bool = True,
+        self, method: str, path: str = "", role: str = "appuserrole",
+        body: dict | None = None, auth: bool = True, *, url: str | None = None,
     ) -> dict:
-        url = f"{self.base_url}/{role}/{path}" if role else f"{self.base_url}/{path}"
-        headers = {"accept": "application/json"}
-        if auth and self._access_token:
-            headers["Authorization"] = f"Bearer {self._access_token}"
+        """Send one request and return its JSON body.
 
-        last_err: Exception | None = None
-        for attempt in range(MAX_RETRIES):
+        GET requests are retried after a network error; nothing else is. A 401
+        refreshes the access token once and repeats the request.
+        """
+        if url is None:
+            url = f"{self.base_url}/{role}/{path}" if role else f"{self.base_url}/{path}"
+        attempts = READ_RETRIES + 1 if method == "GET" else 1
+        attempt = 0
+        refreshed = False
+        while True:
             try:
-                if method == "GET":
-                    async with self._session.get(url, headers=headers) as resp:
-                        if resp.status == 401:
-                            raise AqualisaApiError("Unauthorized (401)")
-                        data = await resp.json(content_type=None)
-                else:
-                    headers["Content-Type"] = "application/json"
-                    async with self._session.post(url, headers=headers, json=body or {}) as resp:
-                        if resp.status == 401:
-                            raise AqualisaApiError("Unauthorized (401)")
-                        data = await resp.json(content_type=None)
-
-                if data.get("status") != "1":
-                    errors = data.get("errors", [])
-                    codes = [e.get("messageCode", "") for e in errors]
-                    raise AqualisaApiError(f"API error: {codes}", errors)
-
-                return data
-
-            except (OSError, aiohttp.ClientError) as err:
-                last_err = err
-                delay = RETRY_BACKOFF_BASE * (2 ** attempt)
-                _LOGGER.warning(
-                    "Aqualisa API request failed (attempt %d/%d): %s. Retrying in %ds",
-                    attempt + 1, MAX_RETRIES, err, delay,
+                return await self._send(method, url, body, auth)
+            except AqualisaUnauthorizedError:
+                if not auth or refreshed:
+                    raise
+                refreshed = True
+                _LOGGER.debug("Access token rejected, refreshing it and retrying")
+                await self.ensure_token(force=True)
+            except AqualisaConnectionError as err:
+                attempt += 1
+                if attempt >= attempts:
+                    raise
+                delay = RETRY_DELAY * 2 ** (attempt - 1)
+                _LOGGER.debug(
+                    "Aqualisa request failed (attempt %d/%d): %s. Retrying in %ds",
+                    attempt, attempts, err, delay,
                 )
                 await asyncio.sleep(delay)
 
-        raise last_err
+    async def _send(self, method: str, url: str, body: dict | None, auth: bool) -> dict:
+        headers = {"accept": "application/json"}
+        if auth and self._access_token:
+            headers["Authorization"] = f"Bearer {self._access_token}"
+        options: dict = {"headers": headers, "timeout": REQUEST_TIMEOUT}
+        if method != "GET":
+            options["json"] = body or {}
+
+        status = None
+        try:
+            async with self._session.request(method, url, **options) as resp:
+                status = resp.status
+                if status == 401:
+                    raise AqualisaUnauthorizedError("Unauthorized (401)")
+                data = await resp.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, OSError) as err:
+            raise AqualisaConnectionError(f"Cannot reach Aqualisa: {err!r}") from err
+        except ValueError as err:
+            # Not JSON: typically an HTML error page from a proxy in front of the API.
+            raise AqualisaConnectionError(
+                f"Unreadable reply from Aqualisa (HTTP {status})"
+            ) from err
+
+        if not isinstance(data, dict):
+            raise AqualisaConnectionError(f"Unexpected reply from Aqualisa (HTTP {status})")
+        if data.get("status") != "1":
+            errors = data.get("errors") or []
+            raise AqualisaApiError(f"API error: {_error_codes(errors)}", errors)
+        return data
 
     def _store_tokens(self, details: dict) -> None:
         now = time.time()
@@ -138,14 +197,24 @@ class AqualisaApi:
                 _LOGGER.exception("Aqualisa token update callback failed")
 
     async def login(self, username: str, password: str) -> dict:
-        """Login and return response details (may contain mfaDetails)."""
-        data = await self._request("POST", "authmodule/login", role="publicrole", body={
-            "accountType": "AppUser",
-            "username": username,
-            "password": password,
-            "rememberMe": True,
-        }, auth=False)
-        details = data.get("details", {})
+        """Login and return response details (may contain mfaDetails).
+
+        Raises AqualisaAuthError when the username or password is rejected.
+        """
+        try:
+            data = await self._request("POST", "authmodule/login", role="publicrole", body={
+                "accountType": "AppUser",
+                "username": username,
+                "password": password,
+                "rememberMe": True,
+            }, auth=False)
+        except AqualisaConnectionError:
+            raise
+        except AqualisaApiError as err:
+            if AUTH_ERROR_CODES.intersection(err.codes):
+                raise AqualisaAuthError(str(err), err.errors) from err
+            raise
+        details = data.get("details") or {}
         if details.get("accessToken"):
             self._store_tokens(details)
         return details
@@ -156,7 +225,7 @@ class AqualisaApi:
             "mfaToken": mfa_token,
             "challengeType": challenge_type,
         }, auth=False)
-        return data.get("details", {})
+        return data.get("details") or {}
 
     async def mfa_login(self, mfa_token: str, mfa_code: str, challenge_type: str) -> dict:
         """Complete MFA login."""
@@ -166,53 +235,77 @@ class AqualisaApi:
             "challengeType": challenge_type,
             "rememberMe": True,
         }, auth=False)
-        details = data.get("details", {})
+        details = data.get("details") or {}
+        if not details.get("accessToken"):
+            raise AqualisaApiError("MFA login returned no access token")
         self._store_tokens(details)
         return details
 
-    async def ensure_token(self) -> None:
-        """Refresh access token if expired, re-login if refresh token is also expired."""
-        if time.time() < self._access_token_expires_at - 60:
+    async def ensure_token(self, force: bool = False) -> None:
+        """Make sure there is a valid access token.
+
+        Refreshes the access token when it has expired (or when force is set),
+        and signs in again with the stored password if the refresh fails. Raises
+        AqualisaAuthError when that is impossible: no stored password, a
+        rejected password, or an account that needs an MFA code.
+        """
+        if self._auth_failed:
+            raise AqualisaAuthError("Aqualisa rejected the stored credentials; re-authenticate")
+
+        now = time.time()
+        if not force and self._access_token and now < self._access_token_expires_at - 60:
             return
 
-        # If refresh token is still valid, use it
-        if time.time() < self._refresh_token_expires_at - 60:
+        # An expiry of 0 means the API never said when the refresh token
+        # expires, so it is worth trying.
+        if self._refresh_token and (
+            not self._refresh_token_expires_at or now < self._refresh_token_expires_at - 60
+        ):
             _LOGGER.debug("Refreshing Aqualisa access token")
             try:
                 data = await self._request("POST", "authmodule/refresh", role="publicrole", body={
                     "accessToken": self._access_token,
                     "refreshToken": self._refresh_token,
                 }, auth=False)
-                self._store_tokens(data.get("details", {}))
-                return
-            except AqualisaApiError:
-                _LOGGER.warning("Token refresh failed, will attempt re-login")
+            except AqualisaConnectionError:
+                raise
+            except AqualisaApiError as err:
+                _LOGGER.warning("Aqualisa token refresh failed (%s), signing in again", err)
+            else:
+                details = data.get("details") or {}
+                if details.get("accessToken"):
+                    self._store_tokens(details)
+                    return
+                _LOGGER.warning("Aqualisa token refresh returned no token, signing in again")
 
-        # Refresh token expired or refresh failed — re-login with stored credentials
-        if self._username and self._password:
-            _LOGGER.info("Re-logging in to Aqualisa (refresh token expired)")
-            self.clear_tokens()
-            await self.login(self._username, self._password)
-            if not self._access_token:
-                raise AqualisaApiError("Re-login requires MFA, please reconfigure")
-            return
+        if not (self._username and self._password):
+            self._auth_failed = True
+            raise AqualisaAuthError("Aqualisa session expired and no password is stored")
 
-        raise AqualisaApiError("Session expired and no credentials available for re-login")
+        _LOGGER.info("Signing in to Aqualisa again")
+        try:
+            details = await self.login(self._username, self._password)
+        except AqualisaAuthError:
+            self._auth_failed = True
+            raise
+        if not details.get("accessToken"):
+            self._auth_failed = True
+            raise AqualisaAuthError("Signing in to Aqualisa again needs an MFA code")
 
     async def list_homes(self) -> list[dict]:
         await self.ensure_token()
         data = await self._request("GET", "homesmodule/list")
-        return data.get("details", {}).get("homes", [])
+        return (data.get("details") or {}).get("homes") or []
 
     async def list_showers(self, home_id: int) -> list[dict]:
         await self.ensure_token()
         data = await self._request("GET", f"appliancesmodule/list?id={home_id}")
-        return data.get("details", {}).get("appliances", [])
+        return (data.get("details") or {}).get("appliances") or []
 
     async def view_shower(self, shower_id: int) -> dict:
         await self.ensure_token()
         data = await self._request("GET", f"appliancesmodule/view?Id={shower_id}")
-        return data.get("details", {})
+        return data.get("details") or {}
 
     async def start_shower(
         self, shower_id: int, outlet_id: int, flow: int, temperature: float,
@@ -228,7 +321,7 @@ class AqualisaApi:
             "timestamp": timestamp,
             "maximumDuration": duration,
         })
-        return data.get("details", {})
+        return data.get("details") or {}
 
     async def stop_shower(self, shower_id: int) -> dict:
         await self.ensure_token()
@@ -237,7 +330,7 @@ class AqualisaApi:
             "appliancesId": shower_id,
             "timestamp": timestamp,
         })
-        return data.get("details", {})
+        return data.get("details") or {}
 
     async def update_shower(
         self, shower_id: int, outlet_id: int, flow: int, temperature: float,
@@ -249,33 +342,18 @@ class AqualisaApi:
             "flow": flow,
             "temperature": temperature,
         })
-        return data.get("details", {})
+        return data.get("details") or {}
 
-    async def register_push(self, installation_id: str, fcm_token: str) -> dict:
-        """Register for push notifications."""
+    async def register_push(self, installation_id: str, fcm_token: str) -> None:
+        """Register for push notifications. Raises AqualisaApiError on failure."""
         await self.ensure_token()
-        url = self.base_url.replace("v1", "notificationsmodule").rstrip("/") + "/apppushsubscriptions/register"
-        headers = {
-            "accept": "application/json",
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {self._access_token}",
-        }
-        _LOGGER.debug("Push registration URL: %s", url)
-        async with self._session.post(url, headers=headers, json={
+        url = self.base_url.removesuffix("/v1") + "/notificationsmodule/apppushsubscriptions/register"
+        await self._request("POST", url=url, body={
             "installationId": installation_id,
             "pnsHandle": fcm_token,
             "platform": 4,
-        }) as resp:
-            if resp.status != 200:
-                text = await resp.text()
-                _LOGGER.warning("Push registration HTTP %d: %s", resp.status, text[:200])
-                return {}
-            data = await resp.json(content_type=None)
-        if data.get("status") != "1":
-            _LOGGER.warning("Push notification registration failed: %s", data.get("errors"))
-        else:
-            _LOGGER.info("Push notification registration successful")
-        return data
+        })
+        _LOGGER.debug("Push notification registration successful")
 
     async def get_all_showers(self) -> list[dict]:
         """Get all showers across all homes with full details."""
@@ -285,8 +363,8 @@ class AqualisaApi:
             home_id = home["homesId"]
             home_name = home.get("name", "Home")
             appliances = await self.list_showers(home_id)
-            for app in appliances:
-                details = await self.view_shower(app["applianceId"])
+            for appliance in appliances:
+                details = await self.view_shower(appliance["applianceId"])
                 details["_home_id"] = home_id
                 details["_home_name"] = home_name
                 showers.append(details)
