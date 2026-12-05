@@ -75,7 +75,7 @@ jobs:
       - name: Checkout pull request head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The pull request's own commit, not the merge commit, with full history, so that git diff, log and blame
+          # The pull request's own commit, not the merge commit, with full history, so that git diff, log and show
           # against the base branch work.
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -245,8 +245,10 @@ jobs:
           # anywhere else. Edit and Write are allowed only in the audit's own folder, and node only for the skill's
           # two validators, word for word. Agent lets the audit hand work to its hunters and verifiers, which have
           # the same tools. The deny rules stop git writing files (--output) or reading outside the checkout
-          # (--no-index, and blame's --contents, which git also takes shortened, such as --conten), and gh posting
-          # a file's contents.
+          # (--no-index). git blame is denied outright: its --contents, --ignore-revs-file and -S options read any
+          # file (git log -L gives a line's history instead). gh pr comment is allowed only as
+          # `gh pr comment <this PR> --body`, and gh refuses --body alongside -F or --body-file, so it can't post a
+          # file's contents.
           # The audit follows Cloudflare's skill alone, which Claude reads from SKILL DIR. --disable-slash-commands
           # turns off every other skill and slash command (the repository's own .claude/skills among them), and the
           # Skill tool is denied. --settings turns off the plugins that the repository's .claude/settings.json
@@ -261,8 +263,8 @@ jobs:
             --add-dir ${{ runner.temp }}/claude-security
             --add-dir ${{ runner.temp }}/security-audit-skill/skills/security-audit
             --add-dir ${{ runner.temp }}/security-audit
-            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git blame:*),Bash(git ls-files:*),Agent,Edit(/${{ runner.temp }}/security-audit/run/**),Write(/${{ runner.temp }}/security-audit/run/**),Bash(node ${{ runner.temp }}/security-audit-skill/skills/security-audit/validate-findings.cjs ${{ runner.temp }}/security-audit/run/findings.json),Bash(node ${{ runner.temp }}/security-audit-skill/skills/security-audit/validate-coverage-ledger.cjs ${{ runner.temp }}/security-audit/run/coverage-ledger.json)"
-            --disallowedTools "Skill,NotebookEdit,WebFetch,WebSearch,Bash(git *--output*),Bash(git *--no-index*),Bash(git blame *--con*),Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*),Bash(gh pr comment *--body-file*),Bash(gh pr comment *-F *),Bash(gh pr comment *--edit-last*),Bash(gh pr comment *--delete-last*)"
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment ${{ github.event.pull_request.number }} --body:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git ls-files:*),Agent,Edit(/${{ runner.temp }}/security-audit/run/**),Write(/${{ runner.temp }}/security-audit/run/**),Bash(node ${{ runner.temp }}/security-audit-skill/skills/security-audit/validate-findings.cjs ${{ runner.temp }}/security-audit/run/findings.json),Bash(node ${{ runner.temp }}/security-audit-skill/skills/security-audit/validate-coverage-ledger.cjs ${{ runner.temp }}/security-audit/run/coverage-ledger.json)"
+            --disallowedTools "Skill,NotebookEdit,WebFetch,WebSearch,Bash(git *--output*),Bash(git *--no-index*),Bash(git blame:*),Bash(git add:*),Bash(git rm:*),Bash(git commit:*),Bash(git push:*),Bash(gh pr comment *--body-file*),Bash(gh pr comment *-F *),Bash(gh pr comment *--edit-last*),Bash(gh pr comment *--delete-last*)"
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
@@ -326,7 +328,7 @@ jobs:
             ## Ground rules
 
             - You are read-only on the repository. You can use read-only git commands (`git diff`, `git log`,
-              `git show`, `git blame`, `git ls-files`), `gh pr diff`, `gh pr view`, `gh pr comment`, Read, Grep,
+              `git show`, `git log -L`, `git ls-files`), `gh pr diff`, `gh pr view`, `gh pr comment`, Read, Grep,
               Glob, subagents, the inline comment tool, Write and Edit inside OUTPUT DIR, and the two validator
               commands. You cannot build, run tests or scripts, install anything, fetch web pages, or edit the
               repository, so don't try.
