@@ -157,6 +157,11 @@ jobs:
       - name: Run Claude Code Review
         id: claude-review
         uses: anthropics/claude-code-action@049c5bbf3a632cd986fcde8672f2286fd14b0589 # v1.0.294
+        env:
+          # Subagents run in the background by default, and the run ends when Claude ends its turn. That killed the
+          # review's agents mid-run: the step ended "success" with no summary posted. With background tasks off,
+          # each agent runs in the foreground and Claude waits for its report.
+          CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Pull requests from forks are skipped: work happens on branches in this repository.
