@@ -6,9 +6,9 @@
   ],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/hmchan/hass-aqualisa",
+  "documentation": "https://github.com/gouldjames/hass-aqualisa",
   "iot_class": "cloud_push",
-  "issue_tracker": "https://github.com/hmchan/hass-aqualisa/issues",
+  "issue_tracker": "https://github.com/gouldjames/hass-aqualisa/issues",
   "loggers": [
     "firebase_messaging"
   ],
