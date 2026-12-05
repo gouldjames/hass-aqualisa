@@ -1,0 +1,62 @@
+What the code review checks in hass-aqualisa. `.github/workflows/claude-code-review.yml` gives Claude the base branch's copy of this file, so a pull request that changes it is reviewed under the rules as they were before. The workflow adds the checks every repository gets (security, secrets and workflows) and the review method; this file says what is particular to this repository.
+
+# The repository
+
+A Home Assistant custom integration, installed through HACS, that can start and stop a real Aqualisa shower.
+`custom_components/aqualisa/` holds the cloud API client (`api.py`), the config flow, the coordinator (REST poll
+plus a Firebase Cloud Messaging push client, patched in `fcm_patch.py`) and the entity platforms; `tests/` is pytest
+with `pytest-homeassistant-custom-component`. The repository is public: anything committed is world-readable.
+
+# Read first
+
+`README.md`, then `api.py`, `config_flow.py` and `coordinator.py`.
+
+# Checklist
+
+**Async and the event loop.** No blocking I/O on the event loop: no `requests`, `time.sleep` or synchronous file
+access. HTTP goes through `async_get_clientsession` with `REQUEST_TIMEOUT`; blocking work through
+`hass.async_add_executor_job`. Tasks, listeners and the FCM client are stopped in `async_unload_entry`.
+
+**Home Assistant rules.** Setup raises `ConfigEntryNotReady` for network trouble and `ConfigEntryAuthFailed` for
+rejected credentials. Entity unique ids (`aqualisa_{shower_id}_{key}`) and the entry's (the lower-cased username)
+never change, or users lose entities and automations. Entity actions fail with `HomeAssistantError` or
+`ServiceValidationError`, never silently.
+
+**Config flow and translations.** Every step, error and abort in `config_flow.py` has a string in `strings.json`;
+`translations/en.json` stays identical to it, and the other seven languages have the same keys. The same account
+can't be added twice; re-auth updates the existing entry.
+
+**Manifest and requirements.** `manifest.json` stays valid for hassfest. Requirements are pinned to exact versions,
+`firebase-messaging` the same in `manifest.json` and `requirements_test.txt`; a new version of it needs
+`fcm_patch.py` checked against the library internals it patches.
+
+**API replies and push messages are untrusted.** The Aqualisa cloud, the network path or anyone who can message the
+FCM token controls them. No value from them becomes a URL, file path, format string or code. A push acts only on the
+shower its `appliancesId` names on this account; stale and unknown-shower messages are dropped. Temperature,
+duration, flow and outlet stay inside the limits in `const.py` whether they come from a push, a reply or an entity
+action. A message that fails to decrypt in `fcm_patch.py` is dropped, never treated as valid.
+
+**Commands and sign-in.** Reads are retried twice; sign-in, start, stop and edit never, so a late start can't run
+hot water with nobody there. A password Aqualisa rejected is never tried again (the account would lock): the user
+is asked to re-authenticate.
+
+**Credentials and logs.** The password, access and refresh tokens, MFA token and code, and FCM credentials live
+only in the entry's data and its own `Store`, are deleted in `async_remove_entry`, and the password is not kept for
+an MFA account. None of them, nor the account email, reaches a log line at any level, an exception message, a form
+error or an entity's state or attributes. The README tells users to turn on debug logging, and those logs get pasted
+into public issues: check the debug lines that print raw notifications and replies. A diagnostics platform, if
+added, redacts all of these. The Firebase identifiers in `const.py` are public (`.gitguardian.yaml`).
+
+**Tests.** New or changed behaviour has a test in `tests/`, driven through the real test harness (`hass`,
+`MockConfigEntry`, entity ids, the fake FCM client in `conftest.py`) rather than by mocking Home Assistant. A
+missing test is a finding: say what should be tested. The README's entity table and Troubleshooting section still
+describe what the code does.
+
+# Extra tags
+
+**Async**, **Home Assistant**.
+
+# What the review can't check
+
+The `Validate` workflow runs HACS validation, hassfest and the tests on Python 3.14. Behaviour that needs a real
+shower, the Aqualisa cloud, FCM push delivery, an MFA code or a running Home Assistant can't be checked here.
