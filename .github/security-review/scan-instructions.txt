@@ -1,0 +1,67 @@
+What the security review looks for in hass-aqualisa, and what it leaves out. `.github/workflows/security.yml` gives Claude the base branch's copy of this file, so a pull request that changes it is reviewed under the rules as they were before. How to audit comes from Cloudflare's security-audit skill; this file says what is particular to this repository.
+
+# The repository
+
+A Home Assistant custom integration for Aqualisa smart showers, installed through HACS. It is Python that runs inside the user's Home Assistant, with Home Assistant's rights, and it can start and stop a real shower: hot water can run with nobody there to see it.
+
+- `custom_components/aqualisa/api.py`: the client for the Aqualisa cloud API (`appuser.aqualisa.co.uk` and `appuser-eu.aqualisa.co.uk`). It signs in with the account's username and password, handles the MFA challenge (an SMS or email code), keeps and refreshes the access and refresh tokens, starts, stops and changes a shower, and registers the push token. Reads are retried after a network error; sign-in, start, stop and edit are never retried, and once the API rejects the stored password every call fails until the user signs in again, so the account isn't locked.
+- `custom_components/aqualisa/config_flow.py`: the sign-in, MFA and re-authentication forms. The config entry keeps the username, region and tokens, and the password only for an account without MFA.
+- `custom_components/aqualisa/__init__.py`: setup and unload, saving refreshed tokens to the entry, and deleting an entry's push credentials when it is removed.
+- `custom_components/aqualisa/coordinator.py`: polls the REST API, runs the Firebase Cloud Messaging push client (`firebase-messaging`), parses push messages into shower state, keeps each entry's FCM credentials in Home Assistant's storage, and turns entity actions into start, stop and edit calls.
+- `custom_components/aqualisa/fcm_patch.py`: runtime patches to `firebase-messaging`'s header parsing and decryption.
+- The entity platforms (`water_heater.py`, `sensor.py`, `select.py`, `number.py`, `binary_sensor.py`, `switch.py`, `entity.py`), `const.py` (the API addresses, the limits on temperature and duration, and the Firebase client config from the Aqualisa Android app) and `manifest.json` (the pinned requirement).
+- `.github/workflows/` (`validate.yml`: HACS, hassfest and the tests; `security.yml`), `.github/dependabot.yml` and `.gitguardian.yaml`.
+- `tests/`: pytest with `pytest-homeassistant-custom-component`.
+
+Read first: `README.md`, then `api.py`, `config_flow.py` and `coordinator.py`.
+
+# Who can attack
+
+- Whoever controls a reply or a push message that reaches the integration: the Aqualisa cloud, someone on the network between Home Assistant and it, or anyone who can send a message to the registered FCM token. Their data becomes shower state and the settings the next start uses.
+- Anyone who reads Home Assistant's log, including the debug log that users paste into public GitHub issues when they report a problem, or the entity states and attributes, and shouldn't see the account's credentials, tokens or personal data.
+- A Home Assistant user who is not an admin. They can see the entities and use them (start the shower, change its settings), but can't open config flows or read the config entry.
+- A pull request, or a pinned GitHub Action, that changes what CI runs or what it can reach.
+
+The Home Assistant admin, and whoever controls the Home Assistant host, are trusted.
+
+# What to look for
+
+**Credentials and tokens.** The password, the access and refresh tokens, the MFA token and code, and the FCM credentials (the push client's private key, auth secret and token) in the log at any level, in an exception message that reaches the log or a form, in an entity's state or attributes, or in a committed file. The password stored for an account with MFA, or kept once it can no longer be used. A token sent anywhere but the Aqualisa API over HTTPS: a request URL built from data in an API reply or a push message, or TLS checks turned off.
+
+**Push messages and API replies.** A value from a push message or an API reply used as a URL, a file path, a format string or code. A message that can act on a shower other than the one it names, or on another account's shower. A temperature, flow, outlet or duration from a push, a reply or an entity action that reaches start or edit outside the limits in `const.py`.
+
+**Sign-in and control requests.** A rejected password tried again (the API locks the account), or a sign-in repeated in a loop. A start, stop or edit request retried after it may already have reached the shower: a start that arrives minutes late can run hot water with nobody there.
+
+**Stored data.** FCM credentials or tokens written anywhere but the entry's own config entry data and its Home Assistant `Store`, or left behind when the entry is removed.
+
+**The firebase-messaging patches.** A change in `fcm_patch.py` that makes a message that failed to decrypt count as a valid one, or that turns off a check the library makes.
+
+**Supply chain and CI.** A new requirement in `manifest.json` or `requirements_test.txt`, or one that is no longer pinned to an exact version. GitHub Actions not pinned to full commit SHAs. `pull_request_target` or `workflow_run` running pull-request code with secrets or write permissions. Text an outsider controls (a pull request's title, body, branch name or comments) expanded with `${{ }}` inside a `run:` script. A secret passed to a step that doesn't need it, or a job whose permissions grew.
+
+# Leave out
+
+Nothing in this repository is left out.
+
+# What not to report
+
+1. How Home Assistant itself works: config entry data and `Store` files kept unencrypted in `.storage`, a Home Assistant admin seeing them, non-admin users controlling entities, and the account's email address as the entry's title and unique ID.
+2. The Firebase client config in `const.py` (API key, app ID, project ID and sender ID). They are public identifiers that ship in every copy of the Aqualisa Android app (see `.gitguardian.yaml`).
+3. The public key material and salt of a push message, which `fcm_patch.py` logs in part when a message can't be decrypted. They are not secrets.
+4. How the Aqualisa cloud works (its sign-in, token lifetimes and push encryption), where this repository doesn't change it.
+5. Denial of service, unless one push message or API reply can stop live updates for good or block Home Assistant's event loop.
+6. A missing hardening measure or best practice with no concrete attack behind it.
+7. Race conditions and timing attacks that are theoretical. Report one only with a concrete way to win it and something worth winning.
+8. Code that only tests run. A real credential committed in a test still counts.
+9. Attacks that need control of the Home Assistant host, its configuration folder or environment, or the user's own admin account.
+10. An action that is pinned to a commit but not to the newest release.
+11. Style, naming, missing tests, docs that have fallen behind, and anything else that is not security or privacy.
+
+# Severity examples
+
+- **High:** a password, token, MFA code or FCM private key in the log at any level, in an entity's state or attributes, or in the repository; a token sent to a host other than the Aqualisa API, or over a connection whose TLS checks are off; a push message or API reply that can start a shower, act on a shower the user didn't choose, or send a temperature above the limit in `const.py`; CI secrets or write access reaching code from a pull request.
+- **Medium:** real impact that needs particular conditions: a rejected password tried again so that the account can be locked; a start or edit retried after a network error; stored credentials left behind when the entry is removed.
+- **Low:** defence in depth, or personal data (the account's email address, home names, usage) in the log. Mention it only when it is concrete and the fix is small.
+
+# Confidence
+
+Report a finding only when you have read the code on the whole path from where the untrusted value enters to where it does harm, and looked for the check that would stop it and didn't find one. Missing a theoretical problem is better than burying a real one under guesses.
