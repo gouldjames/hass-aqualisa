@@ -1,52 +1,54 @@
 """Number platform for Aqualisa shower."""
 
-from homeassistant.components.number import NumberEntity, NumberMode
+from homeassistant.components.number import NumberMode, RestoreNumber
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN, DURATION_DEFAULT
+from .const import DURATION_MAX, DURATION_MIN, SETTING_DURATION
 from .coordinator import AqualisaCoordinator
+from .entity import AqualisaEntity
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up number entities."""
-    coordinator: AqualisaCoordinator = hass.data[DOMAIN][entry.entry_id]
-
-    entities = []
-    for shower_id, shower in coordinator.showers.items():
-        entities.append(AqualisaDurationNumber(coordinator, shower_id, shower, entry))
-
-    async_add_entities(entities)
+    coordinator: AqualisaCoordinator = entry.runtime_data
+    async_add_entities(
+        AqualisaDurationNumber(coordinator, shower_id) for shower_id in coordinator.showers
+    )
 
 
-class AqualisaDurationNumber(NumberEntity):
-    """Max shower duration setting."""
+class AqualisaDurationNumber(AqualisaEntity, RestoreNumber):
+    """Max shower duration setting, kept across restarts."""
 
-    _attr_has_entity_name = True
     _attr_name = "Max Duration"
     _attr_icon = "mdi:timer-outline"
-    _attr_native_min_value = 60
-    _attr_native_max_value = 3600
+    _attr_native_min_value = DURATION_MIN
+    _attr_native_max_value = DURATION_MAX
     _attr_native_step = 60
     _attr_native_unit_of_measurement = UnitOfTime.SECONDS
     _attr_mode = NumberMode.BOX
 
-    def __init__(self, coordinator, shower_id, shower, entry):
-        self._coordinator = coordinator
-        self._shower_id = shower_id
-        self._attr_unique_id = f"aqualisa_{shower_id}_duration"
-        self._attr_native_value = DURATION_DEFAULT
-        self._attr_device_info = {
-            "identifiers": {(DOMAIN, str(shower_id))},
-        }
+    def __init__(self, coordinator: AqualisaCoordinator, shower_id: int):
+        super().__init__(coordinator, shower_id, "duration")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_number_data()
+        if last is not None and last.native_value is not None:
+            duration = int(last.native_value)
+            if DURATION_MIN <= duration <= DURATION_MAX:
+                self.settings[SETTING_DURATION] = duration
+
+    @property
+    def native_value(self) -> int:
+        return self.settings[SETTING_DURATION]
 
     async def async_set_native_value(self, value: float) -> None:
         """Set duration."""
-        self._attr_native_value = int(value)
-        settings = self._coordinator.shower_settings.setdefault(self._shower_id, {})
-        settings["duration"] = int(value)
-        self.async_write_ha_state()
+        await self.coordinator.async_change_settings(
+            self.shower_id, {SETTING_DURATION: int(value)}
+        )

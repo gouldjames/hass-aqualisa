@@ -32,6 +32,22 @@ TEMP_MAX = 55
 TEMP_DEFAULT = 38
 
 DURATION_DEFAULT = 600
+DURATION_MIN = 60
+DURATION_MAX = 3600
+
+# The settings HA starts a shower with. They follow what the shower itself last
+# reported, and change when an option is picked in HA.
+SETTING_FLOW = "flow"
+SETTING_OUTLET = "outlet_id"
+SETTING_TEMPERATURE = "temperature"
+SETTING_DURATION = "duration"
+
+# appliancesmodule/view reports lastSeen without a time zone, in UK local time.
+UK_TIME_ZONE = "Europe/London"
+
+# A shower checks in roughly every half hour; allow a little over that before
+# calling it offline.
+ONLINE_TIMEOUT = 1980
 
 # FCM push message keys
 KEY_LIVE_ON_OFF = "live_on_off"
