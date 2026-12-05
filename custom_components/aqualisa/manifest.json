@@ -2,6 +2,7 @@
   "domain": "aqualisa",
   "name": "Aqualisa Smart Shower",
   "codeowners": [
+    "@gouldjames",
     "@hmchan"
   ],
   "config_flow": true,
@@ -15,5 +16,5 @@
   "requirements": [
     "firebase-messaging==0.4.5"
   ],
-  "version": "1.1.0"
+  "version": "1.1.1"
 }
