@@ -43,5 +43,16 @@
       "already_configured": "Ce compte est déjà configuré.",
       "reauth_successful": "Réauthentification réussie."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Se déconnecter d'Aqualisa",
+        "description": "La déconnexion efface le mot de passe et la session enregistrés pour {username}. Vos entités de douche sont conservées et Home Assistant vous demandera de vous reconnecter."
+      }
+    },
+    "abort": {
+      "signed_out": "Déconnecté d'Aqualisa. Home Assistant vous demandera de vous reconnecter."
+    }
   }
 }

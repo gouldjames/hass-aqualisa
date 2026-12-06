@@ -43,5 +43,16 @@
       "already_configured": "Dieses Konto ist bereits konfiguriert.",
       "reauth_successful": "Erneute Authentifizierung erfolgreich."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Von Aqualisa abmelden",
+        "description": "Beim Abmelden werden das gespeicherte Passwort und die Sitzung für {username} verworfen. Ihre Duschen-Entitäten bleiben erhalten, und Home Assistant fragt erneut nach der Anmeldung."
+      }
+    },
+    "abort": {
+      "signed_out": "Von Aqualisa abgemeldet. Home Assistant fragt erneut nach der Anmeldung."
+    }
   }
 }

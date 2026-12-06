@@ -43,5 +43,16 @@
       "already_configured": "This account is already configured.",
       "reauth_successful": "Re-authentication successful."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Sign out of Aqualisa",
+        "description": "Signing out forgets the password and session stored for {username}. Your shower entities stay, and Home Assistant asks you to sign in again."
+      }
+    },
+    "abort": {
+      "signed_out": "Signed out of Aqualisa. Home Assistant will ask you to sign in again."
+    }
   }
 }

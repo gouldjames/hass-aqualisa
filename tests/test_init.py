@@ -8,7 +8,13 @@ from freezegun.api import FrozenDateTimeFactory
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
-from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.const import (
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
@@ -288,3 +294,27 @@ async def test_old_entries_get_a_unique_id(
     await hass.async_block_till_done()
     assert old.unique_id == "user@example.com"
     await hass.config_entries.async_unload(old.entry_id)
+
+
+async def test_signing_out_asks_to_sign_in_again(
+    hass: HomeAssistant, setup_integration, mock_api: SimpleNamespace
+) -> None:
+    entry = setup_integration
+    api = entry.runtime_data.api
+    flow = await hass.config_entries.options.async_init(entry.entry_id)
+    # Standing in for the real client, which cannot authenticate once the
+    # password and the session are gone.
+    mock_api.ensure_token.side_effect = AqualisaAuthError("signed out")
+    result = await hass.config_entries.options.async_configure(flow["flow_id"], {})
+    await hass.async_block_till_done()
+
+    assert result["reason"] == "signed_out"
+    assert CONF_PASSWORD not in entry.data
+    assert "token_data" not in entry.data
+    assert entry.data[CONF_USERNAME] == "user@example.com"  # who to ask for the password
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert reauth_flows(hass, entry)
+
+    # The client the coordinator was using cannot put the session back.
+    api._store_tokens({"accessToken": "new", "expiresIn": 3600})
+    assert "token_data" not in entry.data

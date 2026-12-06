@@ -5,8 +5,16 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import AqualisaApi, AqualisaApiError, AqualisaConnectionError
@@ -31,6 +39,12 @@ class AqualisaConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Aqualisa."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Put the sign-out option behind the integration's Configure button."""
+        return AqualisaOptionsFlow()
 
     def __init__(self) -> None:
         self._username: str = ""
@@ -197,3 +211,33 @@ class AqualisaConfigFlow(ConfigFlow, domain=DOMAIN):
         if self.source == SOURCE_REAUTH:
             return self.async_update_reload_and_abort(self._get_reauth_entry(), data=data)
         return self.async_create_entry(title=self._username, data=data)
+
+
+class AqualisaOptionsFlow(OptionsFlow):
+    """The integration's one option: sign out of the Aqualisa account."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Confirm, then forget the stored password and session."""
+        entry = self.config_entry
+        if user_input is None:
+            return self.async_show_form(
+                step_id="init",
+                data_schema=vol.Schema({}),
+                description_placeholders={"username": entry.data.get(CONF_USERNAME, "")},
+            )
+
+        if entry.state is ConfigEntryState.LOADED:
+            # The client the coordinator is using holds the password and writes
+            # every new token back to the entry. Signing it out first stops a
+            # refresh that is already under way from undoing this.
+            entry.runtime_data.api.sign_out()
+
+        self.hass.config_entries.async_update_entry(entry, data={
+            key: value for key, value in entry.data.items()
+            if key not in (CONF_PASSWORD, "token_data")
+        })
+        # Setting up with neither a session nor a password fails to
+        # authenticate, which is what makes Home Assistant ask for the
+        # password again.
+        self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason="signed_out")
