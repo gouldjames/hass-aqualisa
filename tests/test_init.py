@@ -8,7 +8,13 @@ from freezegun.api import FrozenDateTimeFactory
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
-from homeassistant.const import CONF_PASSWORD, STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.const import (
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 
@@ -305,6 +311,7 @@ async def test_signing_out_asks_to_sign_in_again(
     assert result["reason"] == "signed_out"
     assert CONF_PASSWORD not in entry.data
     assert "token_data" not in entry.data
+    assert entry.data[CONF_USERNAME] == "user@example.com"  # who to ask for the password
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert reauth_flows(hass, entry)
 
