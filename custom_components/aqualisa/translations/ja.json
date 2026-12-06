@@ -43,5 +43,16 @@
       "already_configured": "このアカウントは既に設定されています。",
       "reauth_successful": "再認証に成功しました。"
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Aqualisa からログアウト",
+        "description": "ログアウトすると、{username} の保存されたパスワードとセッションが削除されます。シャワーのエンティティは残り、Home Assistant が再度ログインを求めます。"
+      }
+    },
+    "abort": {
+      "signed_out": "Aqualisa からログアウトしました。Home Assistant が再度ログインを求めます。"
+    }
   }
 }

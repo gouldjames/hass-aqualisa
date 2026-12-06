@@ -43,5 +43,16 @@
       "already_configured": "此帳戶已設定完成。",
       "reauth_successful": "重新驗證成功。"
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "登出 Aqualisa",
+        "description": "登出會清除 {username} 已儲存的密碼與工作階段。淋浴實體會保留，Home Assistant 將要求您重新登入。"
+      }
+    },
+    "abort": {
+      "signed_out": "已登出 Aqualisa。Home Assistant 將要求您重新登入。"
+    }
   }
 }

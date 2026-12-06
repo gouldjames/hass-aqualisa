@@ -68,6 +68,10 @@ The config flow supports Aqualisa accounts with MFA enabled (SMS or Email verifi
 4. Select your region (UK or EU)
 5. If MFA is enabled, choose your verification method and enter the code
 
+### Signing out
+
+**Settings** > **Devices & Services** > **Aqualisa** > **Configure** signs out: the stored password and session are forgotten, and Home Assistant asks for the password again when you want to reconnect. The entities and their history stay as they are. Deleting the integration signs out too, but takes the entities with it.
+
 ## Automation Examples
 
 ### Turn on the shower at a scheduled time

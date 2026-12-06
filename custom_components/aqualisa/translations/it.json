@@ -43,5 +43,16 @@
       "already_configured": "Questo account è già configurato.",
       "reauth_successful": "Riautenticazione riuscita."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Disconnetti da Aqualisa",
+        "description": "La disconnessione elimina la password e la sessione salvate per {username}. Le entità della doccia rimangono e Home Assistant chiederà di accedere di nuovo."
+      }
+    },
+    "abort": {
+      "signed_out": "Disconnesso da Aqualisa. Home Assistant chiederà di accedere di nuovo."
+    }
   }
 }

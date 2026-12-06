@@ -43,5 +43,16 @@
       "already_configured": "Esta conta já está configurada.",
       "reauth_successful": "Reautenticação bem-sucedida."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Terminar sessão no Aqualisa",
+        "description": "Ao terminar a sessão, a palavra-passe e a sessão guardadas de {username} são esquecidas. As entidades do duche permanecem e o Home Assistant pedirá para iniciar sessão novamente."
+      }
+    },
+    "abort": {
+      "signed_out": "Sessão terminada no Aqualisa. O Home Assistant pedirá para iniciar sessão novamente."
+    }
   }
 }

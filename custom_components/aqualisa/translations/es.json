@@ -43,5 +43,16 @@
       "already_configured": "Esta cuenta ya está configurada.",
       "reauth_successful": "Reautenticación correcta."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Cerrar sesión en Aqualisa",
+        "description": "Al cerrar la sesión se olvidan la contraseña y la sesión guardadas de {username}. Sus entidades de ducha se mantienen y Home Assistant le pedirá iniciar sesión de nuevo."
+      }
+    },
+    "abort": {
+      "signed_out": "Sesión cerrada en Aqualisa. Home Assistant le pedirá iniciar sesión de nuevo."
+    }
   }
 }
