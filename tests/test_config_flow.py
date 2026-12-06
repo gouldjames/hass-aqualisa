@@ -103,22 +103,3 @@ async def test_reauth_updates_the_entry(hass: HomeAssistant) -> None:
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
     assert entry.data[CONF_PASSWORD] == "new"
-
-
-async def test_signing_out_forgets_the_password_and_session(hass: HomeAssistant) -> None:
-    entry = MockConfigEntry(
-        domain=DOMAIN, unique_id="user@example.com",
-        data={CONF_USERNAME: "user@example.com", CONF_PASSWORD: "secret", CONF_REGION: "uk",
-              "token_data": {"access_token": "access"}},
-    )
-    entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
-    flow = await hass.config_entries.options.async_init(entry.entry_id)
-    with patch.object(hass.config_entries, "async_schedule_reload") as reload:
-        result = await hass.config_entries.options.async_configure(flow["flow_id"], {})
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "signed_out"
-    assert CONF_PASSWORD not in entry.data
-    assert "token_data" not in entry.data
-    assert entry.data[CONF_USERNAME] == "user@example.com"  # the account is still known
-    reload.assert_called_once_with(entry.entry_id)

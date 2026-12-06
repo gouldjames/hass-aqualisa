@@ -8,6 +8,7 @@ import voluptuous as vol
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
@@ -224,6 +225,12 @@ class AqualisaOptionsFlow(OptionsFlow):
                 data_schema=vol.Schema({}),
                 description_placeholders={"username": entry.data.get(CONF_USERNAME, "")},
             )
+
+        if entry.state is ConfigEntryState.LOADED:
+            # The client the coordinator is using holds the password and writes
+            # every new token back to the entry. Signing it out first stops a
+            # refresh that is already under way from undoing this.
+            entry.runtime_data.api.sign_out()
 
         self.hass.config_entries.async_update_entry(entry, data={
             key: value for key, value in entry.data.items()

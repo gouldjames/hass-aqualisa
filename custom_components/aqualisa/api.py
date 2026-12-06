@@ -112,12 +112,20 @@ class AqualisaApi:
         self._access_token_expires_at = data.get("access_token_expires_at") or 0
         self._refresh_token_expires_at = data.get("refresh_token_expires_at") or 0
 
-    def clear_tokens(self) -> None:
-        """Clear all stored tokens."""
+    def sign_out(self) -> None:
+        """Forget the tokens and the credentials, and report no more tokens.
+
+        A request already in flight can finish, but this client can no longer
+        refresh, sign in again, or write tokens back to the config entry.
+        """
         self._access_token = None
         self._refresh_token = None
         self._access_token_expires_at = 0
         self._refresh_token_expires_at = 0
+        self._username = None
+        self._password = None
+        self._token_update_callback = None
+        self._auth_failed = True
 
     async def _request(
         self, method: str, path: str = "", role: str = "appuserrole",
