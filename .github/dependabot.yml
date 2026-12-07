@@ -4,3 +4,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # The two review workflows' actions are updated by hand, with the review itself: a bump changes what every
+    # review runs, and a pull request that changes either file gets no review of itself.
+    exclude-paths:
+      - .github/workflows/security-review.yml
+      - .github/workflows/code-review.yml
