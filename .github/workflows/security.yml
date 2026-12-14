@@ -1,20 +1,23 @@
 name: Security Review
 
-# Claude's security and privacy review of a pull request, by claude[bot]. The review itself - the audit, its
-# permission rules and the gate that turns a skipped audit red - is the reusable workflow beside this file,
-# .github/workflows/security-review.yml, called below. This file holds only:
+# Claude's security and privacy review of a pull request, by claude[bot]. The review itself is one shared
+# workflow, called below: Trifecta-Technology-Services/github-actions/.github/workflows/security-review.yml.
+# Three things are this repository's own, and they are all that is here:
 #
 # - the triggers and the concurrency group, below;
-# - the calling job's permissions, below, which cap what the called workflow may ask for.
+# - the calling job's permissions, below, which cap what the called workflow may ask for;
+# - .github/security-review/scan-instructions.txt, which says what this repository is, who can attack it, what to
+#   look for and what to leave out.
 #
-# .github/security-review/scan-instructions.txt says what this repository is, who can attack it, what to look for
-# and what to leave out. The review reads it from the base branch, so a pull request can't rewrite the rules it
-# is reviewed under.
+# Everything else - the audit, its permission rules and the gate that turns a skipped audit red - is in the shared
+# workflow; the README there explains it and the traps in it.
 #
 # Needs: the Claude GitHub App installed on this repository, and the CLAUDE_CODE_OAUTH_TOKEN secret.
 #
-# claude-code-action is refused when this file or the called workflow differs from the copy on the default
-# branch, so a pull request that changes either one gets no security review of itself.
+# Pinned to @main, the shared repository's default branch, on purpose: claude-code-action is refused when the
+# workflow driving it differs from the copy on its own default branch, so a tag or commit that lags main is
+# untested and may be refused. Changing the review is a pull request on Trifecta-Technology-Services/github-actions,
+# not here.
 
 on:
   pull_request:
@@ -44,7 +47,8 @@ jobs:
       issues: read
       actions: read # To see when the other checks on this commit have finished, and to fetch the last audit's files
       id-token: write
-    uses: ./.github/workflows/security-review.yml
-    # Named rather than inherited, so this file says exactly which secret the review gets.
+    uses: Trifecta-Technology-Services/github-actions/.github/workflows/security-review.yml@main
+    # Named rather than inherited: `secrets: inherit` only reaches a workflow in the same organization or
+    # enterprise, and the shared repositories are not all in one.
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
