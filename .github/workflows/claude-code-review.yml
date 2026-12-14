@@ -1,20 +1,24 @@
 name: Claude Code Review
 
-# Claude's code review of a pull request, by claude[bot], on every push to it. The review itself - the review,
-# its permission rules and the gate that turns a skipped review red - is the reusable workflow beside this file,
-# .github/workflows/code-review.yml, called below. This file holds only:
+# Claude's code review of a pull request, by claude[bot], on every push to it. The review itself is one shared
+# workflow, called below: Trifecta-Technology-Services/github-actions/.github/workflows/code-review.yml. Three
+# things are this repository's own, and they are all that is here:
 #
 # - the triggers and the concurrency group, below;
-# - the calling job's permissions, below, which cap what the called workflow may ask for.
+# - the calling job's permissions, below, which cap what the called workflow may ask for;
+# - .github/code-review/review-instructions.txt, which says what this repository is, which documents hold its
+#   rules and what to check. It is read from the base branch, so a pull request is never reviewed under rules it
+#   changed itself.
 #
-# .github/code-review/review-instructions.txt says what this repository is, which documents hold its rules and
-# what to check. The review reads it from the base branch, so a pull request is never reviewed under rules it
-# changed itself.
+# Everything else - the review, its permission rules and the gate that turns a skipped review red - is in the
+# shared workflow; the README there explains it and the traps in it.
 #
 # Needs: the Claude GitHub App installed on this repository, and the CLAUDE_CODE_OAUTH_TOKEN secret.
 #
-# claude-code-action is refused when this file or the called workflow differs from the copy on the default
-# branch, so a pull request that changes either one gets no code review of itself.
+# Pinned to @main, the shared repository's default branch, on purpose: claude-code-action is refused when the
+# workflow driving it differs from the copy on its own default branch, so a tag or commit that lags main is
+# untested and may be refused. Changing the review is a pull request on Trifecta-Technology-Services/github-actions,
+# not here.
 
 on:
   pull_request:
@@ -38,7 +42,8 @@ jobs:
       pull-requests: read
       issues: read
       id-token: write
-    uses: ./.github/workflows/code-review.yml
-    # Named rather than inherited, so this file says exactly which secret the review gets.
+    uses: Trifecta-Technology-Services/github-actions/.github/workflows/code-review.yml@main
+    # Named rather than inherited: `secrets: inherit` only reaches a workflow in the same organization or
+    # enterprise, and the shared repositories are not all in one.
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
