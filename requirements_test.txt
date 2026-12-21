@@ -1,2 +1,4 @@
 firebase-messaging==0.4.5
 pytest-homeassistant-custom-component==0.13.375
+# shortcut: habluetooth 10 removed recover_adapter, which this harness version still patches; drop the pin when bumping the harness.
+habluetooth==9.0.0
